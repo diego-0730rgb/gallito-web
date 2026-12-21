@@ -9,32 +9,32 @@ body {
     background: #171717;
     color: white;
     font-family: Arial, sans-serif;
-
     min-height: 100vh;
-
+    width: 100%;
     display: flex;
     justify-content: center;
     align-items: center;
-
     overflow-x: hidden;
 }
 
 .contenedor {
     width: 100%;
-    max-width: 1280px;
-    padding: 15px;
+    max-width: 100%;
+    padding: 8px;
     text-align: center;
 }
 
 h1 {
-    font-size: clamp(22px, 4vw, 42px);
-    margin-bottom: 20px;
+    font-size: clamp(22px, 3vw, 42px);
+    margin-bottom: 12px;
     color: #f0bd45;
     letter-spacing: 3px;
 }
 
 #juego {
     width: 100%;
+    max-width: 1800px;
+    margin: auto;
     overflow: hidden;
     border: 3px solid #a77b35;
     border-radius: 10px;
@@ -50,65 +50,53 @@ canvas {
 }
 
 .instrucciones {
-    margin-top: 18px;
+    margin-top: 12px;
     color: #ccc;
     font-size: 15px;
 }
 
-/* Aviso para dispositivos móviles en vertical */
-
 @media screen and (orientation: portrait) and (pointer: coarse) {
-
     body::after {
         content: "GIRA TU CELULAR\A\A Para jugar a El Gallito Fachero,\A coloca tu dispositivo en horizontal.";
-
         white-space: pre-line;
-
         position: fixed;
         inset: 0;
         z-index: 9999;
-
         background: #171717;
         color: #f0bd45;
-
         display: flex;
         align-items: center;
         justify-content: center;
-
         text-align: center;
         font-size: clamp(20px, 5vw, 30px);
         font-weight: bold;
         line-height: 1.7;
-
         padding: 25px;
     }
 }
 
 @media (max-width: 600px) {
-
     .contenedor {
-        padding: 5px;
+        padding: 3px;
     }
 
     h1 {
-        margin-bottom: 10px;
+        margin-bottom: 5px;
     }
 
     .instrucciones {
         font-size: 12px;
     }
-
 }
 
 @media screen and (orientation: landscape) and (pointer: coarse) {
-
     body {
         min-height: 100dvh;
     }
 
     .contenedor {
         max-width: 100%;
-        padding: 5px;
+        padding: 3px;
     }
 
     h1,
@@ -117,8 +105,7 @@ canvas {
     }
 
     #juego {
-        width: min(100%, calc((100dvh - 10px) * 16 / 9));
+        width: min(100%, calc((100dvh - 6px) * 16 / 9));
         margin: auto;
     }
-
 }

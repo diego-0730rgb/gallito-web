@@ -13,6 +13,49 @@ const PISO = 620;
 const FPS_BASE = 60;
 const MILISEGUNDOS_FRAME = 1000 / FPS_BASE;
 
+canvas.width = ANCHO;
+canvas.height = ALTO;
+
+// ==========================================
+// RÉCORD PERSONAL PERMANENTE
+// ==========================================
+
+const CLAVE_RECORD = "gallitoFacheroMejorPuntuacion";
+
+function cargarRecord() {
+    try {
+        return Math.max(
+            0,
+            Number(localStorage.getItem(CLAVE_RECORD)) || 0
+        );
+    } catch (error) {
+        console.warn("No se pudo leer el récord:", error);
+        return 0;
+    }
+}
+
+let mejorPuntuacion = cargarRecord();
+
+function actualizarRecord() {
+    if (puntuacion > mejorPuntuacion) {
+        mejorPuntuacion = puntuacion;
+
+        try {
+            localStorage.setItem(
+                CLAVE_RECORD,
+                String(mejorPuntuacion)
+            );
+        } catch (error) {
+            console.warn("No se pudo guardar el récord:", error);
+        }
+    }
+}
+
+function sumarPunto() {
+    puntuacion++;
+    actualizarRecord();
+}
+
 // ==========================================
 // ESTADO DEL JUEGO
 // ==========================================
@@ -20,8 +63,8 @@ const MILISEGUNDOS_FRAME = 1000 / FPS_BASE;
 let juegoActivo = false;
 let juegoPausado = false;
 let pantallaActual = "inicio";
-let puntuacion = 0;
 
+let puntuacion = 0;
 let ultimoFrame = 0;
 
 // ==========================================
@@ -38,19 +81,22 @@ const camara = {
 
 const jugador = {
     x: 80,
-    y: PISO - 160,
+    y: PISO - 185,
 
-    ancho: 140,
-    alto: 160,
+    ancho: 165,
+    alto: 185,
 
-    velocidad: 5,
+    velocidad: 5.5,
     velocidadY: 0,
 
-    fuerzaSalto: -15,
-    gravedad: 0.8,
+    fuerzaSalto: -17,
+    gravedad: 0.72,
 
     enSuelo: true,
-    direccion: 1
+    direccion: 1,
+
+    anchoHitbox: 105,
+    altoHitbox: 150
 };
 
 // ==========================================
@@ -75,56 +121,13 @@ const esDispositivoTactil =
 const enemigos = [];
 
 let tiempoUltimoEnemigo = 0;
-let proximoIntervalo = 1500;
+let proximoIntervalo = 1700;
 
-const INTERVALO_MIN = 1000;
-const INTERVALO_MAX = 2500;
+const INTERVALO_MIN = 750;
+const INTERVALO_MAX = 1900;
 
-const VELOCIDAD_MIN = 2;
+const VELOCIDAD_MIN = 2.5;
 const VELOCIDAD_MAX = 6;
-
-// ==========================================
-// DIFICULTAD PROGRESIVA
-// ==========================================
-
-function obtenerNivelDificultad() {
-    return Math.floor(puntuacion / 5);
-}
-
-function obtenerVelocidadEnemigo() {
-
-    const nivel = obtenerNivelDificultad();
-
-    const aumentoMinimo = Math.min(nivel * 0.2, 1.5);
-    const aumentoMaximo = Math.min(nivel * 0.3, 2.5);
-
-    return aleatorio(
-        VELOCIDAD_MIN + aumentoMinimo,
-        VELOCIDAD_MAX + aumentoMaximo
-    );
-
-}
-
-function obtenerIntervaloEnemigos() {
-
-    const nivel = obtenerNivelDificultad();
-
-    const intervaloMinimo = Math.max(
-        600,
-        INTERVALO_MIN - nivel * 50
-    );
-
-    const intervaloMaximo = Math.max(
-        1200,
-        INTERVALO_MAX - nivel * 100
-    );
-
-    return aleatorio(
-        intervaloMinimo,
-        intervaloMaximo
-    );
-
-}
 
 // ==========================================
 // PROYECTILES
@@ -132,7 +135,7 @@ function obtenerIntervaloEnemigos() {
 
 const proyectiles = [];
 
-const VELOCIDAD_OLOTE = 10;
+const VELOCIDAD_OLOTE = 11;
 const TIEMPO_DISPARO = 350;
 
 let ultimoDisparo = 0;
@@ -160,22 +163,26 @@ imagenes.fondo.src = "assets/fondo.png";
 let imagenesCargadas = 0;
 const TOTAL_IMAGENES = 4;
 
+let juegoInicializado = false;
+
+function comprobarCargaImagenes() {
+    imagenesCargadas++;
+
+    if (
+        imagenesCargadas >= TOTAL_IMAGENES &&
+        !juegoInicializado
+    ) {
+        juegoInicializado = true;
+        iniciarJuego();
+    }
+}
+
 for (const imagen of Object.values(imagenes)) {
-
-    imagen.onload = () => {
-
-        imagenesCargadas++;
-
-        if (imagenesCargadas === TOTAL_IMAGENES) {
-            iniciarJuego();
-        }
-
-    };
-
+    imagen.onload = comprobarCargaImagenes;
     imagen.onerror = () => {
         console.error("No se pudo cargar:", imagen.src);
+        comprobarCargaImagenes();
     };
-
 }
 
 // ==========================================
@@ -187,11 +194,41 @@ function aleatorio(min, max) {
 }
 
 function obtenerFactorTiempo(delta) {
-
     const deltaLimitado = Math.min(delta, 50);
-
     return deltaLimitado / MILISEGUNDOS_FRAME;
+}
 
+// ==========================================
+// DIFICULTAD PROGRESIVA
+// ==========================================
+
+function obtenerNivelDificultad() {
+    return Math.floor(puntuacion / 10);
+}
+
+function obtenerIntervaloEnemigos() {
+    const nivel = obtenerNivelDificultad();
+
+    return Math.max(
+        INTERVALO_MIN,
+        INTERVALO_MAX - nivel * 90
+    );
+}
+
+function obtenerVelocidadEnemigos() {
+    const nivel = obtenerNivelDificultad();
+
+    return {
+        minimo: Math.min(
+            VELOCIDAD_MAX,
+            VELOCIDAD_MIN + nivel * 0.25
+        ),
+
+        maximo: Math.min(
+            9,
+            VELOCIDAD_MAX + nivel * 0.35
+        )
+    };
 }
 
 // ==========================================
@@ -210,31 +247,31 @@ document.addEventListener("keydown", (evento) => {
     }
 
     if (pantallaActual === "inicio") {
-
-        if (evento.code === "Enter" || evento.code === "Space") {
+        if (
+            evento.code === "Enter" ||
+            evento.code === "Space"
+        ) {
             comenzarPartida();
         }
-
         return;
     }
 
     if (pantallaActual === "gameover") {
-
-        if (evento.code === "KeyR" || evento.code === "Enter") {
+        if (
+            evento.code === "KeyR" ||
+            evento.code === "Enter"
+        ) {
             reiniciarJuego();
         }
-
         return;
     }
 
     if (evento.code === "Escape") {
-
         if (juegoPausado) {
             reanudarJuego();
         } else {
             pausarJuego();
         }
-
         return;
     }
 
@@ -266,7 +303,10 @@ document.addEventListener("keydown", (evento) => {
         saltar();
     }
 
-    if (evento.code === "Space" && !evento.repeat) {
+    if (
+        evento.code === "Space" &&
+        !evento.repeat
+    ) {
         disparar();
     }
 
@@ -295,38 +335,29 @@ document.addEventListener("keyup", (evento) => {
 // ==========================================
 
 function limpiarControles() {
-
     teclas.izquierda = false;
     teclas.derecha = false;
-
     punterosActivos.clear();
-
 }
 
 // ==========================================
-// PAUSA AUTOMÁTICA
+// PAUSA
 // ==========================================
 
 function pausarJuego() {
 
-    if (!juegoActivo) {
-        return;
-    }
+    if (!juegoActivo) return;
 
     juegoPausado = true;
-
     limpiarControles();
 
 }
 
 function reanudarJuego() {
 
-    if (!juegoActivo) {
-        return;
-    }
+    if (!juegoActivo) return;
 
     juegoPausado = false;
-
     ultimoFrame = performance.now();
 
 }
@@ -335,23 +366,11 @@ document.addEventListener("visibilitychange", () => {
 
     if (document.hidden) {
         pausarJuego();
-    } else if (document.hasFocus()) {
-        reanudarJuego();
     }
 
 });
 
-window.addEventListener("blur", () => {
-    pausarJuego();
-});
-
-window.addEventListener("focus", () => {
-
-    if (!document.hidden) {
-        reanudarJuego();
-    }
-
-});
+window.addEventListener("blur", pausarJuego);
 
 // ==========================================
 // SALTAR
@@ -359,16 +378,30 @@ window.addEventListener("focus", () => {
 
 function saltar() {
 
-    if (!juegoActivo || juegoPausado) {
-        return;
-    }
-
-    if (!jugador.enSuelo) {
-        return;
-    }
+    if (!juegoActivo || juegoPausado) return;
+    if (!jugador.enSuelo) return;
 
     jugador.velocidadY = jugador.fuerzaSalto;
     jugador.enSuelo = false;
+
+}
+
+// ==========================================
+// HITBOX DEL JUGADOR
+// ==========================================
+
+function obtenerHitboxJugador() {
+
+    return {
+        x: jugador.x +
+            (jugador.ancho - jugador.anchoHitbox) / 2,
+
+        y: jugador.y +
+            (jugador.alto - jugador.altoHitbox),
+
+        ancho: jugador.anchoHitbox,
+        alto: jugador.altoHitbox
+    };
 
 }
 
@@ -386,23 +419,23 @@ function actualizarJugador(factorTiempo) {
         teclas.derecha ||
         [...punterosActivos.values()].includes("derecha");
 
-    if (moverIzquierda) {
+    // Movimiento horizontal independiente del salto.
 
+    if (moverIzquierda && !moverDerecha) {
         jugador.x -= jugador.velocidad * factorTiempo;
         jugador.direccion = -1;
-
     }
 
-    if (moverDerecha) {
-
+    if (moverDerecha && !moverIzquierda) {
         jugador.x += jugador.velocidad * factorTiempo;
         jugador.direccion = 1;
-
     }
 
     if (jugador.x < 0) {
         jugador.x = 0;
     }
+
+    // Gravedad.
 
     jugador.velocidadY +=
         jugador.gravedad * factorTiempo;
@@ -410,10 +443,11 @@ function actualizarJugador(factorTiempo) {
     jugador.y +=
         jugador.velocidadY * factorTiempo;
 
+    // Suelo.
+
     if (jugador.y + jugador.alto >= PISO) {
 
         jugador.y = PISO - jugador.alto;
-
         jugador.velocidadY = 0;
         jugador.enSuelo = true;
 
@@ -422,7 +456,7 @@ function actualizarJugador(factorTiempo) {
 }
 
 // ==========================================
-// ACTUALIZAR CÁMARA
+// CÁMARA
 // ==========================================
 
 function actualizarCamara() {
@@ -441,15 +475,20 @@ function actualizarCamara() {
 
 function crearEnemigo() {
 
+    const velocidad = obtenerVelocidadEnemigos();
+
     enemigos.push({
 
         x: camara.x + ANCHO + 50,
-        y: PISO - 109,
+        y: PISO - 128,
 
-        ancho: 145,
-        alto: 109,
+        ancho: 170,
+        alto: 128,
 
-        velocidad: obtenerVelocidadEnemigo()
+        velocidad: aleatorio(
+            velocidad.minimo,
+            velocidad.maximo
+        )
 
     });
 
@@ -463,13 +502,21 @@ function actualizarEnemigos(factorTiempo) {
 
     const ahora = Date.now();
 
-    if (ahora - tiempoUltimoEnemigo >= proximoIntervalo) {
+    proximoIntervalo = aleatorio(
+        obtenerIntervaloEnemigos(),
+        Math.min(
+            INTERVALO_MAX,
+            obtenerIntervaloEnemigos() + 450
+        )
+    );
+
+    if (
+        ahora - tiempoUltimoEnemigo >=
+        proximoIntervalo
+    ) {
 
         crearEnemigo();
-
         tiempoUltimoEnemigo = ahora;
-
-        proximoIntervalo = obtenerIntervaloEnemigos();
 
     }
 
@@ -483,11 +530,9 @@ function actualizarEnemigos(factorTiempo) {
 
         if (
             enemigos[i].x + enemigos[i].ancho <
-            camara.x - 100
+            camara.x - 150
         ) {
-
             enemigos.splice(i, 1);
-
         }
 
     }
@@ -500,9 +545,7 @@ function actualizarEnemigos(factorTiempo) {
 
 function disparar() {
 
-    if (!juegoActivo || juegoPausado) {
-        return;
-    }
+    if (!juegoActivo || juegoPausado) return;
 
     const ahora = Date.now();
 
@@ -517,13 +560,13 @@ function disparar() {
     proyectiles.push({
 
         x: direccion === 1
-            ? jugador.x + jugador.ancho
-            : jugador.x - 48,
+            ? jugador.x + jugador.ancho - 10
+            : jugador.x - 60,
 
-        y: jugador.y + 65,
+        y: jugador.y + 75,
 
-        ancho: 48,
-        alto: 36,
+        ancho: 60,
+        alto: 45,
 
         velocidad: VELOCIDAD_OLOTE * direccion
 
@@ -553,9 +596,7 @@ function actualizarProyectiles(factorTiempo) {
             proyectiles[i].x >
                 camara.x + ANCHO + 100
         ) {
-
             proyectiles.splice(i, 1);
-
         }
 
     }
@@ -569,12 +610,10 @@ function actualizarProyectiles(factorTiempo) {
 function hayColision(a, b) {
 
     return (
-
         a.x < b.x + b.ancho &&
         a.x + a.ancho > b.x &&
         a.y < b.y + b.alto &&
         a.y + a.alto > b.y
-
     );
 
 }
@@ -592,16 +631,12 @@ function comprobarColisionesProyectiles() {
 
         for (let j = enemigos.length - 1; j >= 0; j--) {
 
-            const enemigo = enemigos[j];
-
-            if (hayColision(proyectil, enemigo)) {
+            if (hayColision(proyectil, enemigos[j])) {
 
                 enemigos.splice(j, 1);
-
-                puntuacion++;
+                sumarPunto();
 
                 impacto = true;
-
                 break;
 
             }
@@ -622,10 +657,44 @@ function comprobarColisionesProyectiles() {
 
 function comprobarColisionesJugador() {
 
-    for (const enemigo of enemigos) {
+    const hitbox = obtenerHitboxJugador();
 
-        if (hayColision(jugador, enemigo)) {
+    // Posición inferior del jugador antes del movimiento.
+    const pieAnterior =
+        jugador.y + jugador.alto -
+        jugador.velocidadY;
 
+    for (let i = enemigos.length - 1; i >= 0; i--) {
+
+        const enemigo = enemigos[i];
+
+        if (!hayColision(hitbox, enemigo)) {
+            continue;
+        }
+
+        const estabaCayendo =
+            jugador.velocidadY > 0;
+
+        const veniaDesdeArriba =
+            pieAnterior <= enemigo.y + 22;
+
+        const aterrizoEncima =
+            estabaCayendo && veniaDesdeArriba;
+
+        if (aterrizoEncima) {
+
+            // Elimina al tlacuache.
+            enemigos.splice(i, 1);
+
+            sumarPunto();
+
+            // Rebote después de aplastarlo.
+            jugador.velocidadY = -11;
+            jugador.enSuelo = false;
+
+        } else {
+
+            // Cualquier otro contacto es mortal.
             terminarJuego();
             return;
 
@@ -640,6 +709,8 @@ function comprobarColisionesJugador() {
 // ==========================================
 
 function terminarJuego() {
+
+    actualizarRecord();
 
     juegoActivo = false;
     juegoPausado = false;
@@ -675,7 +746,10 @@ function reiniciarJuego() {
 
     tiempoUltimoEnemigo = Date.now();
 
-    proximoIntervalo = obtenerIntervaloEnemigos();
+    proximoIntervalo = aleatorio(
+        INTERVALO_MIN,
+        INTERVALO_MAX
+    );
 
     ultimoDisparo = 0;
 
@@ -696,6 +770,12 @@ function reiniciarJuego() {
 function dibujarFondo() {
 
     const desplazamiento = camara.x % ANCHO;
+
+    if (!imagenes.fondo.complete || !imagenes.fondo.naturalWidth) {
+        ctx.fillStyle = "#222";
+        ctx.fillRect(0, 0, ANCHO, ALTO);
+        return;
+    }
 
     ctx.drawImage(
         imagenes.fondo,
@@ -786,24 +866,38 @@ function dibujarProyectiles() {
 
     for (const proyectil of proyectiles) {
 
-        ctx.save();
-
         const x = proyectil.x - camara.x;
+
+        ctx.save();
 
         if (proyectil.velocidad < 0) {
 
-            ctx.translate(x + proyectil.ancho, proyectil.y);
+            ctx.translate(
+                x + proyectil.ancho,
+                proyectil.y
+            );
+
             ctx.scale(-1, 1);
 
-        }
+            ctx.drawImage(
+                imagenes.olote,
+                0,
+                0,
+                proyectil.ancho,
+                proyectil.alto
+            );
 
-        ctx.drawImage(
-            imagenes.olote,
-            proyectil.velocidad < 0 ? 0 : x,
-            proyectil.velocidad < 0 ? 0 : proyectil.y,
-            proyectil.ancho,
-            proyectil.alto
-        );
+        } else {
+
+            ctx.drawImage(
+                imagenes.olote,
+                x,
+                proyectil.y,
+                proyectil.ancho,
+                proyectil.alto
+            );
+
+        }
 
         ctx.restore();
 
@@ -817,16 +911,27 @@ function dibujarProyectiles() {
 
 function dibujarPuntuacion() {
 
-    ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
-    ctx.fillRect(20, 20, 220, 65);
+    ctx.fillStyle = "rgba(0,0,0,0.7)";
+    ctx.fillRect(20, 20, 285, 100);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 30px Arial";
+    ctx.font = "bold 27px Arial";
+
+    ctx.textAlign = "left";
 
     ctx.fillText(
         "Puntos: " + puntuacion,
         40,
-        62
+        57
+    );
+
+    ctx.fillStyle = "#f0bd45";
+    ctx.font = "bold 22px Arial";
+
+    ctx.fillText(
+        "Récord: " + mejorPuntuacion,
+        40,
+        96
     );
 
 }
@@ -838,19 +943,19 @@ function dibujarPuntuacion() {
 function dibujarBoton(x, y, texto, activo = false) {
 
     ctx.fillStyle = activo
-        ? "rgba(240, 189, 69, 0.65)"
-        : "rgba(0, 0, 0, 0.45)";
+        ? "rgba(240,189,69,0.75)"
+        : "rgba(0,0,0,0.50)";
 
     ctx.beginPath();
     ctx.arc(x, y, 48, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = "rgba(255,255,255,0.8)";
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
     ctx.lineWidth = 3;
     ctx.stroke();
 
     ctx.fillStyle = "white";
-    ctx.font = "bold 27px Arial";
+    ctx.font = "bold 30px Arial";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
@@ -863,7 +968,10 @@ function dibujarBoton(x, y, texto, activo = false) {
 
 function dibujarControlesMoviles() {
 
-    if (!esDispositivoTactil || pantallaActual !== "juego") {
+    if (
+        !esDispositivoTactil ||
+        pantallaActual !== "juego"
+    ) {
         return;
     }
 
@@ -873,11 +981,20 @@ function dibujarControlesMoviles() {
     const derechaActiva =
         [...punterosActivos.values()].includes("derecha");
 
+    const saltarActivo =
+        [...punterosActivos.values()].includes("saltar");
+
+    const dispararActivo =
+        [...punterosActivos.values()].includes("disparar");
+
     dibujarBoton(75, 615, "◀", izquierdaActiva);
     dibujarBoton(185, 615, "▶", derechaActiva);
 
-    dibujarBoton(1090, 615, "↑");
-    dibujarBoton(1200, 615, "●");
+    // Salto en la posición original.
+    dibujarBoton(1090, 615, "↑", saltarActivo);
+
+    // Disparo elevado para evitar la obstrucción de Netlify.
+    dibujarBoton(1200, 500, "●", dispararActivo);
 
 }
 
@@ -889,15 +1006,27 @@ function dibujarPantallaInicio() {
 
     dibujarFondo();
 
-    ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+    ctx.fillStyle = "rgba(0,0,0,0.48)";
     ctx.fillRect(0, 0, ANCHO, ALTO);
 
     ctx.textAlign = "center";
+
     ctx.fillStyle = "#f0bd45";
     ctx.font = "bold 62px Arial";
-    ctx.fillText("EL GALLITO FACHERO", ANCHO / 2, 105);
 
-    ctx.drawImage(imagenes.gallo, 490, 145, 300, 330);
+    ctx.fillText(
+        "EL GALLITO FACHERO",
+        ANCHO / 2,
+        105
+    );
+
+    ctx.drawImage(
+        imagenes.gallo,
+        490,
+        145,
+        300,
+        330
+    );
 
     ctx.fillStyle = "#a77b35";
     ctx.fillRect(490, 525, 300, 85);
@@ -908,9 +1037,24 @@ function dibujarPantallaInicio() {
 
     ctx.fillStyle = "white";
     ctx.font = "bold 36px Arial";
-    ctx.fillText("INICIAR", ANCHO / 2, 580);
+
+    ctx.fillText(
+        "INICIAR",
+        ANCHO / 2,
+        580
+    );
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 22px Arial";
+
+    ctx.fillText(
+        "Récord personal: " + mejorPuntuacion,
+        ANCHO / 2,
+        660
+    );
 
     ctx.textAlign = "left";
+
 }
 
 // ==========================================
@@ -919,22 +1063,39 @@ function dibujarPantallaInicio() {
 
 function dibujarGameOver() {
 
-    if (pantallaActual !== "gameover") {
-        return;
-    }
+    if (pantallaActual !== "gameover") return;
 
-    ctx.fillStyle = "rgba(0, 0, 0, 0.78)";
+    ctx.fillStyle = "rgba(0,0,0,0.82)";
     ctx.fillRect(0, 0, ANCHO, ALTO);
 
     ctx.textAlign = "center";
 
     ctx.fillStyle = "#f0bd45";
     ctx.font = "bold 75px Arial";
-    ctx.fillText("GAME OVER", ANCHO / 2, 260);
+
+    ctx.fillText(
+        "GAME OVER",
+        ANCHO / 2,
+        220
+    );
 
     ctx.fillStyle = "white";
     ctx.font = "bold 38px Arial";
-    ctx.fillText("Puntaje final: " + puntuacion, ANCHO / 2, 345);
+
+    ctx.fillText(
+        "Puntaje final: " + puntuacion,
+        ANCHO / 2,
+        300
+    );
+
+    ctx.fillStyle = "#f0bd45";
+    ctx.font = "bold 34px Arial";
+
+    ctx.fillText(
+        "MEJOR PUNTUACIÓN: " + mejorPuntuacion,
+        ANCHO / 2,
+        365
+    );
 
     ctx.fillStyle = "#a77b35";
     ctx.fillRect(440, 430, 400, 90);
@@ -945,22 +1106,26 @@ function dibujarGameOver() {
 
     ctx.fillStyle = "white";
     ctx.font = "bold 30px Arial";
-    ctx.fillText("VOLVER A JUGAR", ANCHO / 2, 485);
+
+    ctx.fillText(
+        "VOLVER A JUGAR",
+        ANCHO / 2,
+        485
+    );
 
     ctx.textAlign = "left";
+
 }
 
 // ==========================================
-// BOTÓN Y PANTALLA DE PAUSA
+// BOTÓN DE PAUSA
 // ==========================================
 
 function dibujarBotonPausa() {
 
-    if (pantallaActual !== "juego") {
-        return;
-    }
+    if (pantallaActual !== "juego") return;
 
-    ctx.fillStyle = "rgba(0, 0, 0, 0.58)";
+    ctx.fillStyle = "rgba(0,0,0,0.58)";
     ctx.fillRect(1130, 18, 125, 65);
 
     ctx.strokeStyle = "rgba(255,255,255,0.85)";
@@ -979,19 +1144,29 @@ function dibujarBotonPausa() {
 
 }
 
+// ==========================================
+// PANTALLA DE PAUSA
+// ==========================================
+
 function dibujarPausa() {
 
     if (!juegoPausado || pantallaActual !== "juego") {
         return;
     }
 
-    ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+    ctx.fillStyle = "rgba(0,0,0,0.75)";
     ctx.fillRect(0, 0, ANCHO, ALTO);
 
     ctx.textAlign = "center";
+
     ctx.fillStyle = "#f0bd45";
     ctx.font = "bold 75px Arial";
-    ctx.fillText("PAUSA", ANCHO / 2, 280);
+
+    ctx.fillText(
+        "PAUSA",
+        ANCHO / 2,
+        280
+    );
 
     ctx.fillStyle = "#a77b35";
     ctx.fillRect(490, 365, 300, 85);
@@ -1002,10 +1177,20 @@ function dibujarPausa() {
 
     ctx.fillStyle = "white";
     ctx.font = "bold 32px Arial";
-    ctx.fillText("CONTINUAR", ANCHO / 2, 420);
+
+    ctx.fillText(
+        "CONTINUAR",
+        ANCHO / 2,
+        420
+    );
 
     ctx.font = "23px Arial";
-    ctx.fillText("También puedes presionar ESC", ANCHO / 2, 500);
+
+    ctx.fillText(
+        "También puedes presionar ESC",
+        ANCHO / 2,
+        500
+    );
 
     ctx.textAlign = "left";
 
@@ -1035,7 +1220,7 @@ function dibujar() {
 }
 
 // ==========================================
-// CONTROLES TÁCTILES MULTITÁCTILES
+// CONTROLES TÁCTILES
 // ==========================================
 
 function obtenerPosicionToque(evento) {
@@ -1056,7 +1241,17 @@ function obtenerPosicionToque(evento) {
 
 function detectarBotonMovil(x, y) {
 
-    if (y < 550) {
+    if (y < 545) {
+
+        // Zona elevada de disparo.
+        if (
+            x >= 1140 &&
+            x <= 1260 &&
+            y >= 435
+        ) {
+            return "disparar";
+        }
+
         return null;
     }
 
@@ -1068,10 +1263,12 @@ function detectarBotonMovil(x, y) {
         return "derecha";
     }
 
-    if (x > 1030 && x < 1145) {
+    if (x >= 1030 && x < 1145) {
         return "saltar";
     }
 
+    // Se conserva también la zona inferior derecha
+    // como respaldo para pantallas táctiles.
     if (x >= 1145) {
         return "disparar";
     }
@@ -1079,6 +1276,10 @@ function detectarBotonMovil(x, y) {
     return null;
 
 }
+
+// ==========================================
+// EVENTOS TÁCTILES Y MOUSE
+// ==========================================
 
 canvas.addEventListener("pointerdown", (evento) => {
 
@@ -1090,11 +1291,14 @@ canvas.addEventListener("pointerdown", (evento) => {
 
     const posicion = obtenerPosicionToque(evento);
 
+    // Inicio.
     if (pantallaActual === "inicio") {
 
         if (
-            posicion.x >= 450 && posicion.x <= 830 &&
-            posicion.y >= 510 && posicion.y <= 625
+            posicion.x >= 450 &&
+            posicion.x <= 830 &&
+            posicion.y >= 510 &&
+            posicion.y <= 625
         ) {
             comenzarPartida();
         }
@@ -1102,11 +1306,14 @@ canvas.addEventListener("pointerdown", (evento) => {
         return;
     }
 
+    // Game Over.
     if (pantallaActual === "gameover") {
 
         if (
-            posicion.x >= 420 && posicion.x <= 860 &&
-            posicion.y >= 415 && posicion.y <= 535
+            posicion.x >= 420 &&
+            posicion.x <= 860 &&
+            posicion.y >= 415 &&
+            posicion.y <= 535
         ) {
             reiniciarJuego();
         }
@@ -1114,11 +1321,14 @@ canvas.addEventListener("pointerdown", (evento) => {
         return;
     }
 
+    // Pausa.
     if (juegoPausado) {
 
         if (
-            posicion.x >= 470 && posicion.x <= 810 &&
-            posicion.y >= 350 && posicion.y <= 465
+            posicion.x >= 470 &&
+            posicion.x <= 810 &&
+            posicion.y >= 350 &&
+            posicion.y <= 465
         ) {
             reanudarJuego();
         }
@@ -1126,41 +1336,62 @@ canvas.addEventListener("pointerdown", (evento) => {
         return;
     }
 
+    // Botón de pausa.
     if (
-        posicion.x >= 1120 && posicion.x <= 1265 &&
-        posicion.y >= 10 && posicion.y <= 95
+        posicion.x >= 1120 &&
+        posicion.x <= 1265 &&
+        posicion.y >= 10 &&
+        posicion.y <= 95
     ) {
         pausarJuego();
         return;
     }
 
-    if (!juegoActivo) {
-        return;
-    }
+    if (!juegoActivo) return;
 
     const boton = detectarBotonMovil(
         posicion.x,
         posicion.y
     );
 
-    if (boton === "izquierda" || boton === "derecha") {
-        punterosActivos.set(evento.pointerId, boton);
+    if (!boton) return;
+
+    if (
+        boton === "izquierda" ||
+        boton === "derecha"
+    ) {
+        punterosActivos.set(
+            evento.pointerId,
+            boton
+        );
     }
 
     if (boton === "saltar") {
+
+        punterosActivos.set(
+            evento.pointerId,
+            "saltar"
+        );
+
         saltar();
+
     }
 
     if (boton === "disparar") {
+
+        punterosActivos.set(
+            evento.pointerId,
+            "disparar"
+        );
+
         disparar();
+
     }
 
 });
 
 function liberarPuntero(evento) {
-
     punterosActivos.delete(evento.pointerId);
-
 }
 
 canvas.addEventListener("pointerup", liberarPuntero);
@@ -1177,9 +1408,7 @@ canvas.addEventListener("contextmenu", (evento) => {
 
 function actualizar(factorTiempo) {
 
-    if (!juegoActivo || juegoPausado) {
-        return;
-    }
+    if (!juegoActivo || juegoPausado) return;
 
     actualizarJugador(factorTiempo);
 
