@@ -1403,7 +1403,10 @@ function dibujarPantallaInstrucciones() {
         "Tras 7 segundos inmóvil comienza a bajar. Corre continuamente unos 18 segundos para recuperarla por completo.",
         300, 720
     );
-
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 15px Arial";
+    ctx.textAlign = "left";
+    ctx.fillText("Desliza hacia abajo para saber más", 110, 580);
     // FIN DEL ÁREA DESPLAZABLE
     ctx.restore();
 
