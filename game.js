@@ -1263,6 +1263,10 @@ function dibujarPantallaInstrucciones() {
     ctx.fillStyle = "#f0bd45";
     ctx.font = "bold 48px Arial";
     ctx.fillText("¿CÓMO JUGAR?", ANCHO / 2, 65);
+    ctx.fillStyle = "#ffffff";
+ctx.font = "bold 15px Arial";
+ctx.textAlign = "right";
+ctx.fillText("Desliza hacia abajo para saber más", 1170, 580);
 
     // ÁREA DESPLAZABLE
     ctx.save();
@@ -1403,10 +1407,7 @@ function dibujarPantallaInstrucciones() {
         "Tras 7 segundos inmóvil comienza a bajar. Corre continuamente unos 18 segundos para recuperarla por completo.",
         300, 720
     );
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 15px Arial";
-    ctx.textAlign = "left";
-    ctx.fillText("Desliza hacia abajo para saber más", 110, 580);
+   
     // FIN DEL ÁREA DESPLAZABLE
     ctx.restore();
 
