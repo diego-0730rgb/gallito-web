@@ -1,6 +1,6 @@
-
 const canvas = document.getElementById("pantalla");
 const ctx = canvas.getContext("2d");
+canvas.style.touchAction = "none";
 
 // ==========================================
 // CONFIGURACIÓN GENERAL
@@ -63,9 +63,22 @@ function sumarPunto() {
 let juegoActivo = false;
 let juegoPausado = false;
 let pantallaActual = "inicio";
+// DESPLAZAMIENTO DE INSTRUCCIONES
+let desplazamientoInstrucciones = 0;
+const MAX_SCROLL_INSTRUCCIONES = 300;
+let punteroInstrucciones = null;
 
 let puntuacion = 0;
 let ultimoFrame = 0;
+
+// Resistencia: empieza a bajar tras 7 s sin desplazamiento.
+const RESISTENCIA_MAXIMA = 100;
+const TIEMPO_INMOVILIDAD = 7000;
+const TIEMPO_RECUPERACION = 18000;
+const TIEMPO_AGOTAMIENTO = 12000;
+let resistencia = RESISTENCIA_MAXIMA;
+let ultimoMovimientoReal = Date.now();
+let ultimoTiempoResistencia = Date.now();
 
 // ==========================================
 // CÁMARA
@@ -80,7 +93,7 @@ const camara = {
 // ==========================================
 
 const jugador = {
-    x: 80,
+    x: 450,
     y: PISO - 185,
 
     ancho: 165,
@@ -94,6 +107,8 @@ const jugador = {
 
     enSuelo: true,
     direccion: 1,
+    saltosRealizados: 0,
+    maxSaltos: 2,
 
     anchoHitbox: 105,
     altoHitbox: 150
@@ -123,6 +138,12 @@ const enemigos = [];
 let tiempoUltimoEnemigo = 0;
 let proximoIntervalo = 1700;
 
+// El Doom y los obstáculos tienen temporizadores independientes.
+let tiempoUltimoDoom = 0;
+let proximoIntervaloDoom = 8500;
+let tiempoUltimoObstaculo = 0;
+let proximoIntervaloObstaculo = 5000;
+
 const INTERVALO_MIN = 750;
 const INTERVALO_MAX = 1900;
 
@@ -136,7 +157,7 @@ const VELOCIDAD_MAX = 6;
 const proyectiles = [];
 
 const VELOCIDAD_OLOTE = 11;
-const TIEMPO_DISPARO = 350;
+const TIEMPO_DISPARO = 280;
 
 let ultimoDisparo = 0;
 
@@ -147,12 +168,18 @@ let ultimoDisparo = 0;
 const imagenes = {
     gallo: new Image(),
     tlacuache: new Image(),
+    tlacuacheSalto: new Image(),
+    tlacuacheDoom: new Image(),
+    obstaculo: new Image(),
     olote: new Image(),
     fondo: new Image()
 };
 
 imagenes.gallo.src = "assets/gallo.png";
 imagenes.tlacuache.src = "assets/tlacuache.png";
+imagenes.tlacuacheSalto.src = "assets/tlacuachesalto.png";
+imagenes.tlacuacheDoom.src = "assets/tlacuachedoom.png";
+imagenes.obstaculo.src = "assets/obstaculo.png";
 imagenes.olote.src = "assets/olote.png";
 imagenes.fondo.src = "assets/fondo.png";
 
@@ -161,7 +188,7 @@ imagenes.fondo.src = "assets/fondo.png";
 // ==========================================
 
 let imagenesCargadas = 0;
-const TOTAL_IMAGENES = 4;
+const TOTAL_IMAGENES = Object.keys(imagenes).length;
 
 let juegoInicializado = false;
 
@@ -247,11 +274,15 @@ document.addEventListener("keydown", (evento) => {
     }
 
     if (pantallaActual === "inicio") {
-        if (
-            evento.code === "Enter" ||
-            evento.code === "Space"
-        ) {
+        if (evento.code === "Enter" || evento.code === "Space") {
             comenzarPartida();
+        }
+        return;
+    }
+
+    if (pantallaActual === "instrucciones") {
+        if (evento.code === "Escape" || evento.code === "Backspace") {
+            pantallaActual = "inicio";
         }
         return;
     }
@@ -375,16 +406,19 @@ window.addEventListener("blur", pausarJuego);
 // ==========================================
 // SALTAR
 // ==========================================
-
 function saltar() {
 
     if (!juegoActivo || juegoPausado) return;
-    if (!jugador.enSuelo) return;
+
+    if (jugador.saltosRealizados >= jugador.maxSaltos) return;
 
     jugador.velocidadY = jugador.fuerzaSalto;
     jugador.enSuelo = false;
 
+    jugador.saltosRealizados++;
+
 }
+
 
 // ==========================================
 // HITBOX DEL JUGADOR
@@ -411,29 +445,22 @@ function obtenerHitboxJugador() {
 
 function actualizarJugador(factorTiempo) {
 
-    const moverIzquierda =
-        teclas.izquierda ||
+    const moverIzquierda = teclas.izquierda ||
         [...punterosActivos.values()].includes("izquierda");
-
-    const moverDerecha =
-        teclas.derecha ||
+    const moverDerecha = teclas.derecha ||
         [...punterosActivos.values()].includes("derecha");
-
-    // Movimiento horizontal independiente del salto.
+    const xAntesDeMover = jugador.x;
 
     if (moverIzquierda && !moverDerecha) {
         jugador.x -= jugador.velocidad * factorTiempo;
         jugador.direccion = -1;
-    }
-
-    if (moverDerecha && !moverIzquierda) {
+    } else if (moverDerecha && !moverIzquierda) {
         jugador.x += jugador.velocidad * factorTiempo;
         jugador.direccion = 1;
     }
 
-    if (jugador.x < 0) {
-        jugador.x = 0;
-    }
+    if (jugador.x < 0) jugador.x = 0;
+    jugador.estaCorriendo = Math.abs(jugador.x - xAntesDeMover) > 0.1;
 
     // Gravedad.
 
@@ -450,7 +477,8 @@ function actualizarJugador(factorTiempo) {
         jugador.y = PISO - jugador.alto;
         jugador.velocidadY = 0;
         jugador.enSuelo = true;
-
+    //Restablecer saltos realizados al tocar el suelo
+        jugador.saltosRealizados = 0;
     }
 
 }
@@ -461,7 +489,7 @@ function actualizarJugador(factorTiempo) {
 
 function actualizarCamara() {
 
-    camara.x = jugador.x - 300;
+    camara.x = jugador.x - 450;
 
     if (camara.x < 0) {
         camara.x = 0;
@@ -470,73 +498,150 @@ function actualizarCamara() {
 }
 
 // ==========================================
-// CREAR ENEMIGOS
+// CREAR TLACUACHES Y OBSTÁCULOS
 // ==========================================
 
-function crearEnemigo() {
+function crearEnemigo(tipoForzado = null) {
 
-    const velocidad = obtenerVelocidadEnemigos();
+    const velocidadBase = obtenerVelocidadEnemigos();
+
+    const tipo = tipoForzado ||
+        (Math.random() < 0.58 ? "normal" : "salto");
+
+    const direccionAparicion = jugador.direccion;
+
+    const dimensiones = {
+        normal: { ancho: 170, alto: 128 },
+        salto: { ancho: 170, alto: 128 },
+        doom: {
+            ancho: jugador.ancho * 1.3,
+            alto: jugador.alto * 1.3
+        }
+    }[tipo];
+
+    if (!dimensiones) {
+        console.error("Tipo de enemigo desconocido:", tipo);
+        return;
+    }
+
+    const x = direccionAparicion === 1
+        ? camara.x + ANCHO + 350
+        : Math.max(0, camara.x - dimensiones.ancho - 350);
+
+    const velocidadAleatoria = aleatorio(
+        velocidadBase.minimo,
+        velocidadBase.maximo
+    );
+
+    const velocidadFinal = velocidadAleatoria *
+        0.9 *
+        (tipo === "doom" ? 0.92 : 1);
 
     enemigos.push({
-
-        x: camara.x + ANCHO + 50,
-        y: PISO - 128,
-
-        ancho: 170,
-        alto: 128,
-
-        velocidad: aleatorio(
-            velocidad.minimo,
-            velocidad.maximo
-        )
-
+        tipo,
+        x,
+        y: PISO - dimensiones.alto,
+        ancho: dimensiones.ancho,
+        alto: dimensiones.alto,
+        velocidad: velocidadFinal,
+        direccion: direccionAparicion === 1 ? -1 : 1,
+        vida: tipo === "doom" ? 3 : 1
     });
 
 }
 
+function crearObstaculo() {
+    const ancho = jugador.ancho * 0.40;
+    const alto = jugador.alto * 0.40;
+    const distancia = aleatorio(620, 850);
+
+    // El obstáculo se coloca en el mundo, apoyado en el suelo.
+    // No se desplaza por sí mismo: la cámara y el movimiento del gallito
+    // producen la sensación de avance.
+    let x;
+    if (jugador.direccion === 1) {
+        x = jugador.x + distancia;
+    } else {
+        // No se generan obstáculos detrás del límite izquierdo del mundo.
+        if (jugador.x < distancia + 80) return;
+        x = jugador.x - distancia;
+    }
+
+    enemigos.push({
+        tipo: "obstaculo",
+        x,
+        y: PISO - alto,
+        ancho,
+        alto,
+        velocidad: 0,
+        direccion: 0,
+        vida: 1
+    });
+}
+
 // ==========================================
-// ACTUALIZAR ENEMIGOS
+// ACTUALIZAR TLACUACHES Y OBSTÁCULOS
 // ==========================================
 
 function actualizarEnemigos(factorTiempo) {
-
     const ahora = Date.now();
+    const nivel = obtenerNivelDificultad();
 
-    proximoIntervalo = aleatorio(
-        obtenerIntervaloEnemigos(),
-        Math.min(
-            INTERVALO_MAX,
-            obtenerIntervaloEnemigos() + 450
-        )
-    );
-
-    if (
-        ahora - tiempoUltimoEnemigo >=
-        proximoIntervalo
-    ) {
-
+    // Tlacuaches normales y saltadores: aparición regular.
+    if (ahora - tiempoUltimoEnemigo >= proximoIntervalo) {
         crearEnemigo();
         tiempoUltimoEnemigo = ahora;
-
+        proximoIntervalo = aleatorio(
+            obtenerIntervaloEnemigos(),
+            Math.min(INTERVALO_MAX + 450, obtenerIntervaloEnemigos() + 450)
+        );
     }
 
+    // Doom: temporizador independiente y mucho más largo.
+    const hayDoom = enemigos.some(enemigo => enemigo.tipo === "doom");
+    if (
+        !hayDoom &&
+        ahora - tiempoUltimoDoom >= proximoIntervaloDoom
+    ) {
+        crearEnemigo("doom");
+        tiempoUltimoDoom = ahora;
+        proximoIntervaloDoom = aleatorio(
+            Math.max(8500, obtenerIntervaloEnemigos() * 3.2),
+            Math.max(11500, obtenerIntervaloEnemigos() * 4.2)
+        );
+    }
+
+    // Obstáculos: uno solo a la vez, en intervalos aleatorios.
+    const hayObstaculo = enemigos.some(enemigo => enemigo.tipo === "obstaculo");
+    if (
+        !hayObstaculo &&
+        ahora - tiempoUltimoObstaculo >= proximoIntervaloObstaculo
+    ) {
+        crearObstaculo();
+        tiempoUltimoObstaculo = ahora;
+        proximoIntervaloObstaculo = aleatorio(4500, 8500);
+    }
+
+    // Los tlacuaches se mueven hacia el gallito; los obstáculos permanecen
+    // fijos sobre el suelo y solo pasan de pantalla con el desplazamiento.
     for (const enemigo of enemigos) {
-
-        enemigo.x -= enemigo.velocidad * factorTiempo;
-
-    }
-
-    for (let i = enemigos.length - 1; i >= 0; i--) {
-
-        if (
-            enemigos[i].x + enemigos[i].ancho <
-            camara.x - 150
-        ) {
-            enemigos.splice(i, 1);
+        if (enemigo.tipo !== "obstaculo") {
+            enemigo.x += enemigo.velocidad * enemigo.direccion * factorTiempo;
         }
-
     }
 
+    // Retirar elementos que ya quedaron fuera de la zona visible.
+    // Retirar enemigos cuando estén realmente lejos de la pantalla.
+for (let i = enemigos.length - 1; i >= 0; i--) {
+    const enemigo = enemigos[i];
+
+    if (
+        enemigo.x + enemigo.ancho < camara.x - 500 ||
+        enemigo.x > camara.x + ANCHO + 500
+    ) {
+        enemigos.splice(i, 1);
+    }
+}
 }
 
 // ==========================================
@@ -630,17 +735,26 @@ function comprobarColisionesProyectiles() {
         let impacto = false;
 
         for (let j = enemigos.length - 1; j >= 0; j--) {
+            const enemigo = enemigos[j];
+            if (!hayColision(proyectil, enemigo)) continue;
 
-            if (hayColision(proyectil, enemigos[j])) {
-
-                enemigos.splice(j, 1);
-                sumarPunto();
-
-                impacto = true;
-                break;
-
+            // Los obstáculos y tlacuaches saltadores son inmunes a los olotes.
+            if (enemigo.tipo === "obstaculo" || enemigo.tipo === "salto") {
+                continue;
             }
 
+            if (enemigo.tipo === "doom") {
+                enemigo.vida--;
+                if (enemigo.vida <= 0) {
+                    enemigos.splice(j, 1);
+                    sumarPunto();
+                }
+            } else {
+                enemigos.splice(j, 1);
+                sumarPunto();
+            }
+            impacto = true;
+            break;
         }
 
         if (impacto) {
@@ -656,52 +770,55 @@ function comprobarColisionesProyectiles() {
 // ==========================================
 
 function comprobarColisionesJugador() {
-
     const hitbox = obtenerHitboxJugador();
-
-    // Posición inferior del jugador antes del movimiento.
-    const pieAnterior =
-        jugador.y + jugador.alto -
-        jugador.velocidadY;
+    const pieAnterior = jugador.y + jugador.alto - jugador.velocidadY;
 
     for (let i = enemigos.length - 1; i >= 0; i--) {
-
         const enemigo = enemigos[i];
 
-        if (!hayColision(hitbox, enemigo)) {
-            continue;
-        }
+        // El obstáculo solo daña en el 80% central de su imagen.
+        if (enemigo.tipo === "obstaculo") {
+            const zonaDanio = {
+                x: enemigo.x + enemigo.ancho * 0.30,
+                y: enemigo.y,
+                ancho: enemigo.ancho * 0.40,
+                alto: enemigo.alto
+            };
 
-        const estabaCayendo =
-            jugador.velocidadY > 0;
+            if (!hayColision(hitbox, zonaDanio)) continue;
 
-        const veniaDesdeArriba =
-            pieAnterior <= enemigo.y + 22;
+            // Si el gallito todavía está por encima del obstáculo, puede
+            // continuar el salto. La colisión ocurre al entrar en su altura.
+            const pieJugador = jugador.y + jugador.alto;
+            const siguePorEncima =
+                jugador.velocidadY >= 0 &&
+                pieJugador <= enemigo.y + 14;
 
-        const aterrizoEncima =
-            estabaCayendo && veniaDesdeArriba;
+            if (siguePorEncima) continue;
 
-        if (aterrizoEncima) {
-
-            // Elimina al tlacuache.
-            enemigos.splice(i, 1);
-
-            sumarPunto();
-
-            // Rebote después de aplastarlo.
-            jugador.velocidadY = -11;
-            jugador.enSuelo = false;
-
-        } else {
-
-            // Cualquier otro contacto es mortal.
             terminarJuego();
             return;
-
         }
 
-    }
+        if (!hayColision(hitbox, enemigo)) continue;
 
+        const estabaCayendo = jugador.velocidadY > 0;
+        const veniaDesdeArriba = pieAnterior <= enemigo.y + 24;
+        const aterrizoEncima = estabaCayendo && veniaDesdeArriba;
+
+        if (
+            aterrizoEncima &&
+            (enemigo.tipo === "normal" || enemigo.tipo === "salto")
+        ) {
+            enemigos.splice(i, 1);
+            sumarPunto();
+            jugador.velocidadY = -11;
+            jugador.enSuelo = false;
+        } else {
+            terminarJuego();
+            return;
+        }
+    }
 }
 
 // ==========================================
@@ -730,12 +847,14 @@ function comenzarPartida() {
 
 function reiniciarJuego() {
 
-    jugador.x = 80;
+    jugador.x = 450;
     jugador.y = PISO - jugador.alto;
 
     jugador.velocidadY = 0;
     jugador.enSuelo = true;
     jugador.direccion = 1;
+    jugador.saltosRealizados = 0;
+    jugador.estaCorriendo = false;
 
     camara.x = 0;
 
@@ -745,13 +864,23 @@ function reiniciarJuego() {
     puntuacion = 0;
 
     tiempoUltimoEnemigo = Date.now();
+    tiempoUltimoDoom = Date.now();
+    tiempoUltimoObstaculo = Date.now();
+    ultimoMovimientoReal = Date.now();
+    ultimoTiempoResistencia = Date.now();
+    resistencia = RESISTENCIA_MAXIMA;
 
     proximoIntervalo = aleatorio(
         INTERVALO_MIN,
         INTERVALO_MAX
     );
+    proximoIntervaloDoom = aleatorio(8500, 11500);
+    proximoIntervaloObstaculo = aleatorio(4500, 8500);
 
     ultimoDisparo = 0;
+    resistencia = RESISTENCIA_MAXIMA;
+    ultimoMovimientoReal = Date.now();
+    ultimoTiempoResistencia = Date.now();
 
     limpiarControles();
 
@@ -843,19 +972,40 @@ function dibujarJugador() {
 // ==========================================
 
 function dibujarEnemigos() {
-
     for (const enemigo of enemigos) {
-
-        ctx.drawImage(
-            imagenes.tlacuache,
-            enemigo.x - camara.x,
-            enemigo.y,
-            enemigo.ancho,
-            enemigo.alto
-        );
-
+        const sprites = {
+            normal: imagenes.tlacuache,
+            salto: imagenes.tlacuacheSalto,
+            doom: imagenes.tlacuacheDoom,
+            obstaculo: imagenes.obstaculo
+        };
+        const sprite = sprites[enemigo.tipo] || imagenes.tlacuache;
+        if (sprite.complete && sprite.naturalWidth) {
+            ctx.save();
+            if (enemigo.direccion > 0) {
+                ctx.translate(enemigo.x - camara.x + enemigo.ancho, 0);
+                ctx.scale(-1, 1);
+                ctx.drawImage(sprite, 0, enemigo.y, enemigo.ancho, enemigo.alto);
+            } else {
+                ctx.drawImage(sprite, enemigo.x - camara.x, enemigo.y, enemigo.ancho, enemigo.alto);
+            }
+            ctx.restore();
+        }
+        if (enemigo.tipo === "doom") {
+            const x = enemigo.x - camara.x;
+            const anchoBarra = enemigo.ancho * 0.72;
+            const altoBarra = 10;
+            const barraX = x + (enemigo.ancho - anchoBarra) / 2;
+            const barraY = Math.max(8, enemigo.y - 18);
+            ctx.fillStyle = "rgba(0,0,0,0.8)";
+            ctx.fillRect(barraX, barraY, anchoBarra, altoBarra);
+            ctx.fillStyle = "#e53935";
+            ctx.fillRect(barraX, barraY, anchoBarra * (enemigo.vida / 3), altoBarra);
+            ctx.strokeStyle = "white";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(barraX, barraY, anchoBarra, altoBarra);
+        }
     }
-
 }
 
 // ==========================================
@@ -934,6 +1084,44 @@ function dibujarPuntuacion() {
         96
     );
 
+}
+
+// ==========================================
+// RESISTENCIA DEL GALLITO
+// ==========================================
+
+function actualizarResistencia() {
+    const ahora = Date.now();
+    const delta = Math.max(0, ahora - ultimoTiempoResistencia);
+    ultimoTiempoResistencia = ahora;
+
+    const corriendo = Boolean(jugador.estaCorriendo);
+
+    if (corriendo) {
+        ultimoMovimientoReal = ahora;
+        resistencia = Math.min(RESISTENCIA_MAXIMA, resistencia + (delta / TIEMPO_RECUPERACION) * RESISTENCIA_MAXIMA);
+    } else if (ahora - ultimoMovimientoReal > TIEMPO_INMOVILIDAD) {
+        resistencia = Math.max(0, resistencia - (delta / TIEMPO_AGOTAMIENTO) * RESISTENCIA_MAXIMA);
+    }
+
+    if (resistencia <= 0) terminarJuego();
+}
+
+function dibujarBarraResistencia() {
+    const x = 20, y = 130, ancho = 285, alto = 18;
+    ctx.fillStyle = "rgba(0,0,0,0.68)";
+    ctx.fillRect(x - 8, y - 25, ancho + 16, 54);
+    ctx.fillStyle = "white";
+    ctx.font = "bold 17px Arial";
+    ctx.textAlign = "left";
+    ctx.fillText("RESISTENCIA", x, y - 7);
+    ctx.fillStyle = "#333";
+    ctx.fillRect(x, y, ancho, alto);
+    ctx.fillStyle = resistencia > 50 ? "#45c46a" : resistencia > 25 ? "#f0bd45" : "#e53935";
+    ctx.fillRect(x, y, ancho * (resistencia / RESISTENCIA_MAXIMA), alto);
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, ancho, alto);
 }
 
 // ==========================================
@@ -1043,19 +1231,199 @@ function dibujarPantallaInicio() {
         ANCHO / 2,
         580
     );
-
-    ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = "#ffffff";
     ctx.font = "bold 22px Arial";
+    ctx.fillText("Récord personal: " + mejorPuntuacion, ANCHO / 2, 660);
 
-    ctx.fillText(
-        "Récord personal: " + mejorPuntuacion,
-        ANCHO / 2,
-        660
-    );
-
+    // Acceso a instrucciones en la esquina superior derecha.
+    ctx.fillStyle = "#a77b35";
+    ctx.fillRect(1030, 25, 220, 58);
+    ctx.strokeStyle = "#f0bd45";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(1030, 25, 220, 58);
+    ctx.fillStyle = "white";
+    ctx.font = "bold 22px Arial";
+    ctx.fillText("INSTRUCCIONES", 1140, 62);
     ctx.textAlign = "left";
 
 }
+
+// ==========================================
+// PANTALLA DE INSTRUCCIONES
+// ==========================================
+
+function dibujarPantallaInstrucciones() {
+    dibujarFondo();
+
+    ctx.fillStyle = "rgba(0,0,0,0.86)";
+    ctx.fillRect(0, 0, ANCHO, ALTO);
+
+    // TÍTULO FIJO
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f0bd45";
+    ctx.font = "bold 48px Arial";
+    ctx.fillText("¿CÓMO JUGAR?", ANCHO / 2, 65);
+
+    // ÁREA DESPLAZABLE
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 85, ANCHO, 450);
+    ctx.clip();
+    ctx.translate(0, -desplazamientoInstrucciones);
+
+    // TARJETAS
+    const tarjetas = [
+        // FILA SUPERIOR
+        {
+            x: 55, y: 100, w: 350, h: 195,
+            img: imagenes.tlacuache,
+            titulo: "TLACUACHE NORMAL",
+            lineas: ["Se elimina con un olotazo", "o aplastándolo desde arriba."]
+        },
+        {
+            x: 465, y: 100, w: 350, h: 195,
+            img: imagenes.tlacuacheDoom,
+            titulo: "TLACUACHE DOOM",
+            lineas: ["Necesita 3 olotazos.", "Observa su barra de vida."]
+        },
+        {
+            x: 875, y: 100, w: 350, h: 195,
+            img: imagenes.tlacuacheSalto,
+            titulo: "TLACUACHE SALTADOR",
+            lineas: ["Solo se elimina aplastándolo", "desde arriba. Es inmune al olote."]
+        },
+
+        // FILA INFERIOR
+        {
+            x: 55, y: 315, w: 350, h: 195,
+            img: imagenes.obstaculo,
+            titulo: "OBSTÁCULO",
+            lineas: ["No se puede destruir.", "Debes saltarlo y evitarlo."]
+        },
+        {
+            x: 465, y: 315, w: 350, h: 195,
+            img: imagenes.olote,
+            titulo: "OLOTE",
+            lineas: ["Dispara olotes para eliminar", "a los tlacuaches normales y doom."]
+        },
+        {
+            x: 875, y: 315, w: 350, h: 195,
+            img: imagenes.gallo,
+            titulo: "GALLITO FACHERO",
+            lineas: [
+                "Evita a los tlacuaches y obstáculos.",
+                "Salta y dispara olotes para sobrevivir.",
+                "Puedes realizar un segundo salto en el aire."
+            ]
+        }
+    ];
+
+    // DIBUJAR TARJETAS
+    for (const t of tarjetas) {
+        ctx.fillStyle = "rgba(255,255,255,0.10)";
+        ctx.fillRect(t.x, t.y, t.w, t.h);
+
+        ctx.strokeStyle = "rgba(240,189,69,0.9)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(t.x, t.y, t.w, t.h);
+
+        if (t.img.complete && t.img.naturalWidth) {
+            const ratio = Math.min(
+                190 / t.img.naturalWidth,
+                95 / t.img.naturalHeight
+            );
+
+            const iw = t.img.naturalWidth * ratio;
+            const ih = t.img.naturalHeight * ratio;
+
+            ctx.drawImage(
+                t.img,
+                t.x + (t.w - iw) / 2,
+                t.y + 8 + (95 - ih) / 2,
+                iw,
+                ih
+            );
+        }
+
+        ctx.fillStyle = "#f0bd45";
+        ctx.font = "bold 18px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(t.titulo, t.x + t.w / 2, t.y + 125);
+
+        ctx.fillStyle = "white";
+        ctx.font = "15px Arial";
+
+        t.lineas.forEach((linea, i) => {
+            ctx.fillText(
+                linea,
+                t.x + t.w / 2,
+                t.y + 151 + (i * 17)
+            );
+        });
+    }
+
+    // CONTROLES: SEGUNDA SECCIÓN
+    ctx.fillStyle = "rgba(255,255,255,0.10)";
+    ctx.fillRect(90, 550, 1100, 190);
+
+    ctx.strokeStyle = "rgba(240,189,69,0.9)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(90, 550, 1100, 190);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#f0bd45";
+    ctx.font = "bold 24px Arial";
+    ctx.fillText("CONTROLES", 120, 590);
+
+    ctx.fillStyle = "white";
+    ctx.font = "19px Arial";
+
+    ctx.fillText(
+        "PC: A / ← mover a la izquierda   |   D / → mover a la derecha",
+        120, 625
+    );
+
+    ctx.fillText(
+        "W / ↑ saltar   |   ESPACIO disparar olotes   |   ESC pausar",
+        120, 655
+    );
+
+    ctx.fillText(
+        "MÓVIL: usa los botones en pantalla. Puedes moverte, saltar y disparar simultáneamente.",
+        120, 685
+    );
+
+    ctx.fillStyle = "#f0bd45";
+    ctx.font = "bold 21px Arial";
+    ctx.fillText("RESISTENCIA", 120, 720);
+
+    ctx.fillStyle = "white";
+    ctx.font = "17px Arial";
+    ctx.fillText(
+        "Tras 7 segundos inmóvil comienza a bajar. Corre continuamente unos 18 segundos para recuperarla por completo.",
+        300, 720
+    );
+
+    // FIN DEL ÁREA DESPLAZABLE
+    ctx.restore();
+
+    // BOTÓN VOLVER FIJO
+    ctx.fillStyle = "#a77b35";
+    ctx.fillRect(490, 610, 300, 70);
+
+    ctx.strokeStyle = "#f0bd45";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(490, 610, 300, 70);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "white";
+    ctx.font = "bold 28px Arial";
+    ctx.fillText("VOLVER", ANCHO / 2, 655);
+
+    ctx.textAlign = "left";
+}
+
+
 
 // ==========================================
 // GAME OVER
@@ -1201,22 +1569,18 @@ function dibujarPausa() {
 // ==========================================
 
 function dibujar() {
-
-    if (pantallaActual === "inicio") {
-        dibujarPantallaInicio();
-        return;
-    }
-
+    if (pantallaActual === "inicio") { dibujarPantallaInicio(); return; }
+    if (pantallaActual === "instrucciones") { dibujarPantallaInstrucciones(); return; }
     dibujarFondo();
     dibujarEnemigos();
     dibujarProyectiles();
     dibujarJugador();
     dibujarPuntuacion();
+    dibujarBarraResistencia();
     dibujarControlesMoviles();
     dibujarBotonPausa();
     dibujarGameOver();
     dibujarPausa();
-
 }
 
 // ==========================================
@@ -1293,18 +1657,37 @@ canvas.addEventListener("pointerdown", (evento) => {
 
     // Inicio.
     if (pantallaActual === "inicio") {
-
-        if (
-            posicion.x >= 450 &&
-            posicion.x <= 830 &&
-            posicion.y >= 510 &&
-            posicion.y <= 625
-        ) {
+        if (posicion.x >= 450 && posicion.x <= 830 && posicion.y >= 510 && posicion.y <= 625) {
             comenzarPartida();
+        } else if (posicion.x >= 1010 && posicion.x <= 1260 && posicion.y >= 10 && posicion.y <= 100) {
+            pantallaActual = "instrucciones";
         }
-
         return;
     }
+
+    if (pantallaActual === "instrucciones") {
+
+    // VOLVER
+    if (
+        posicion.x >= 470 &&
+        posicion.x <= 810 &&
+        posicion.y >= 595 &&
+        posicion.y <= 695
+    ) {
+        pantallaActual = "inicio";
+        desplazamientoInstrucciones = 0;
+        punteroInstrucciones = null;
+        return;
+    }
+
+    // COMENZAR DESLIZAMIENTO
+    punteroInstrucciones = {
+        id: evento.pointerId,
+        y: posicion.y
+    };
+
+    return;
+}
 
     // Game Over.
     if (pantallaActual === "gameover") {
@@ -1390,8 +1773,44 @@ canvas.addEventListener("pointerdown", (evento) => {
 
 });
 
+canvas.addEventListener("pointermove", (evento) => {
+
+    if (
+        pantallaActual !== "instrucciones" ||
+        !punteroInstrucciones ||
+        punteroInstrucciones.id !== evento.pointerId
+    ) {
+        return;
+    }
+
+    evento.preventDefault();
+
+    const posicion = obtenerPosicionToque(evento);
+
+    const diferencia = posicion.y - punteroInstrucciones.y;
+
+    desplazamientoInstrucciones -= diferencia;
+
+    desplazamientoInstrucciones = Math.max(
+        0,
+        Math.min(
+            MAX_SCROLL_INSTRUCCIONES,
+            desplazamientoInstrucciones
+        )
+    );
+
+    punteroInstrucciones.y = posicion.y;
+});
+
 function liberarPuntero(evento) {
     punterosActivos.delete(evento.pointerId);
+
+    if (
+        punteroInstrucciones &&
+        punteroInstrucciones.id === evento.pointerId
+    ) {
+        punteroInstrucciones = null;
+    }
 }
 
 canvas.addEventListener("pointerup", liberarPuntero);
@@ -1402,6 +1821,24 @@ canvas.addEventListener("contextmenu", (evento) => {
     evento.preventDefault();
 });
 
+//DESPLAZAMIENTO CON RUEDA DEL MOUSE EN INSTRUCCIONES
+canvas.addEventListener("wheel", (evento) => {
+
+    if (pantallaActual !== "instrucciones") return;
+
+    evento.preventDefault();
+
+    desplazamientoInstrucciones += evento.deltaY;
+
+    desplazamientoInstrucciones = Math.max(
+        0,
+        Math.min(
+            MAX_SCROLL_INSTRUCCIONES,
+            desplazamientoInstrucciones
+        )
+    );
+
+}, { passive: false });
 // ==========================================
 // ACTUALIZAR TODO
 // ==========================================
@@ -1411,6 +1848,8 @@ function actualizar(factorTiempo) {
     if (!juegoActivo || juegoPausado) return;
 
     actualizarJugador(factorTiempo);
+    actualizarResistencia();
+    if (!juegoActivo) return;
 
     actualizarCamara();
 
